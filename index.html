@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Air Draw | Made by Subash</title>
+    
+    <!-- MediaPipe Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { margin: 0; overflow: hidden; background: #0b0c10; font-family: 'Inter', -apple-system, sans-serif; color: white; }
+        
+        .container { position: relative; width: 100vw; height: 100vh; }
+        
+        .input_video {
+            position: absolute; width: 100%; height: 100%; object-fit: cover;
+            transform: scaleX(-1); /* mirror */
+            opacity: 0.3; /* dim video severely to make drawing glow pop */
+            filter: grayscale(100%) contrast(1.2);
+            z-index: 1;
+        }
+        
+        .output_canvas {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover;
+            transform: scaleX(-1); /* mirror mapping */
+            z-index: 5; pointer-events: none;
+        }
+
+        .ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 10; pointer-events: none;
+            display: flex; flex-direction: column; justify-content: space-between;
+        }
+
+        .header { padding: 30px; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: auto; }
+        
+        .controls {
+            display: flex; gap: 20px; flex-wrap: wrap; align-items: center;
+            background: rgba(30, 30, 40, 0.6); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            padding: 15px 25px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        .btn {
+            background: #ff0055; color: white; border: none; padding: 12px 24px; border-radius: 8px;
+            cursor: pointer; font-weight: 600; font-size: 1rem; transition: 0.2s;
+        }
+        .btn:hover { background: #ff3377; transform: scale(1.05); }
+
+        .colors { display: flex; gap: 12px; }
+        .color-btn { width: 36px; height: 36px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.8); cursor: pointer; transition: 0.2s; }
+        .color-btn.active { transform: scale(1.2); box-shadow: 0 0 15px currentColor; border-color: white; }
+
+        .status { 
+            background: rgba(0,0,0,0.7); padding: 12px 24px; border-radius: 20px; 
+            font-size: 1rem; border: 1px solid rgba(255,255,255,0.1); font-weight: 500;
+        }
+
+        .footer {
+            text-align: center; padding: 30px; font-size: 1.5rem; letter-spacing: 4px; font-weight: 800;
+            background: linear-gradient(to top, rgba(0,0,0,0.9) 0%, transparent 100%);
+            color: #ffffff; text-shadow: 0 0 15px currentColor; pointer-events: auto;
+            text-transform: uppercase;
+        }
+
+        .overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 100;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); text-align: center;
+        }
+        .overlay h1 { font-size: 4rem; color: #fff; margin-bottom: 20px; font-weight: 800; letter-spacing: -1px; }
+        .overlay p { font-size: 1.2rem; margin-bottom: 40px; color: #aaa; max-width: 600px; line-height: 1.5; }
+        .start-btn { font-size: 1.2rem; padding: 16px 40px; background: linear-gradient(45deg, #00ffcc, #0066ff); color: #000; }
+        .start-btn:hover { background: linear-gradient(45deg, #33ffdd, #3388ff); transform: translateY(-2px); }
+
+    </style>
+</head>
+<body>
+
+    <div class="overlay" id="startOverlay">
+        <h1>Air Draw</h1>
+        <p>Your index finger is the pen. Point it to draw freely in the air.<br>Open your whole hand (palm) to erase. Use the UI to switch colors.</p>
+        <button class="btn start-btn" id="startBtn">Enable Camera Access</button>
+    </div>
+
+    <div class="container">
+        <video class="input_video" autoplay playsinline></video>
+        <canvas class="output_canvas"></canvas>
+        
+        <div class="ui-layer">
+            <div class="header">
+                <div class="controls">
+                    <button class="btn" id="clearBtn">Clear Canvas</button>
+                    <div class="colors">
+                        <div class="color-btn active" style="background:#00ffcc; color:#00ffcc" data-color="#00ffcc"></div>
+                        <div class="color-btn" style="background:#ff0055; color:#ff0055" data-color="#ff0055"></div>
+                        <div class="color-btn" style="background:#0066ff; color:#0066ff" data-color="#0066ff"></div>
+                        <div class="color-btn" style="background:#ffcc00; color:#ffcc00" data-color="#ffcc00"></div>
+                        <div class="color-btn" style="background:#ffffff; color:#ffffff" data-color="#ffffff"></div>
+                    </div>
+                </div>
+                <div class="status" id="statusText">Awaiting Camera...</div>
+            </div>
+            
+            <div class="footer" id="author" style="color: #00ffcc;">MADE BY SUBASH</div>
+        </div>
+    </div>
+
+<script>
+    const videoElement = document.querySelector('.input_video');
+    const canvasElement = document.querySelector('.output_canvas');
+    const canvasCtx = canvasElement.getContext('2d');
+    
+    let path = []; 
+    let allLines = []; 
+    let currentColor = '#00ffcc';
+    let isErasing = false; // Tracks mode of current path
+    
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+
+    function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvasElement.width = width;
+        canvasElement.height = height;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    document.getElementById('clearBtn').addEventListener('click', () => {
+        allLines = [];
+        path = [];
+        canvasCtx.clearRect(0,0,width,height);
+    });
+
+    document.querySelectorAll('.color-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('active'));
+            e.target.classList.add('active');
+            
+            if (path.length > 0) {
+                allLines.push({points: [...path], color: currentColor, isErase: isErasing});
+                path = [];
+            }
+            currentColor = e.target.getAttribute('data-color');
+            document.getElementById('author').style.color = currentColor;
+            document.getElementById('author').style.textShadow = `0 0 15px ${currentColor}`;
+        });
+    });
+
+    document.getElementById('startBtn').addEventListener('click', () => {
+        document.getElementById('startOverlay').style.display = 'none';
+        initApp();
+    });
+
+    function getDist(p1, p2) {
+        return Math.hypot(p1.x - p2.x, p1.y - p2.y);
+    }
+
+    // Is index finger only extended?
+    function isDrawingGesture(hand) {
+        const wrist = hand[0];
+        const indexOpen = getDist(hand[8], wrist) > getDist(hand[6], wrist);
+        const middleOpen = getDist(hand[12], wrist) > getDist(hand[10], wrist);
+        const ringOpen = getDist(hand[16], wrist) > getDist(hand[14], wrist);
+        const pinkyOpen = getDist(hand[20], wrist) > getDist(hand[18], wrist);
+        
+        return indexOpen && !middleOpen && !ringOpen; 
+    }
+
+    // Is full palm open?
+    function isErasingGesture(hand) {
+        const wrist = hand[0];
+        const indexOpen = getDist(hand[8], wrist) > getDist(hand[6], wrist);
+        const middleOpen = getDist(hand[12], wrist) > getDist(hand[10], wrist);
+        const ringOpen = getDist(hand[16], wrist) > getDist(hand[14], wrist);
+        const pinkyOpen = getDist(hand[20], wrist) > getDist(hand[18], wrist);
+        
+        return indexOpen && middleOpen && ringOpen && pinkyOpen; 
+    }
+    
+    function mapPoint(p) {
+        return { x: p.x * width, y: p.y * height };
+    }
+
+    function renderCanvas() {
+        canvasCtx.clearRect(0, 0, width, height);
+        
+        canvasCtx.lineCap = 'round';
+        canvasCtx.lineJoin = 'round';
+        
+        // Helper to draw a line object
+        const drawLineObj = (lineObj) => {
+            if (lineObj.points.length < 2) return;
+            canvasCtx.beginPath();
+            canvasCtx.moveTo(lineObj.points[0].x, lineObj.points[0].y);
+            
+            if (lineObj.isErase) {
+                canvasCtx.globalCompositeOperation = 'destination-out';
+                canvasCtx.strokeStyle = 'rgba(0,0,0,1)';
+                canvasCtx.lineWidth = 60; // Big thick eraser
+                canvasCtx.shadowBlur = 0;
+            } else {
+                canvasCtx.globalCompositeOperation = 'source-over';
+                canvasCtx.strokeStyle = lineObj.color;
+                canvasCtx.lineWidth = 14;
+                canvasCtx.shadowBlur = 15;
+                canvasCtx.shadowColor = lineObj.color;
+            }
+
+            for (let i = 1; i < lineObj.points.length; i++) {
+                canvasCtx.lineTo(lineObj.points[i].x, lineObj.points[i].y);
+            }
+            canvasCtx.stroke();
+        };
+
+        // Draw History
+        for (let l of allLines) {
+            drawLineObj(l);
+        }
+
+        // Draw In-Progress Line
+        if (path.length >= 2) {
+            drawLineObj({ points: path, color: currentColor, isErase: isErasing });
+        }
+        
+        // Always reset composite operation
+        canvasCtx.globalCompositeOperation = 'source-over';
+    }
+
+    function onResults(results) {
+        if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+            document.getElementById('statusText').innerText = "Status: Hand not found";
+            renderCanvas();
+            return;
+        }
+
+        const hand = results.multiHandLandmarks[0]; 
+        
+        let drawTip = mapPoint(hand[8]); // Index tip for drawing
+        let eraseTip = mapPoint(hand[9]); // Middle knuckle for palm tracking
+        
+        const isDraw = isDrawingGesture(hand);
+        const isErase = isErasingGesture(hand);
+
+        if (isDraw) {
+            document.getElementById('statusText').innerText = "Status: Drawing ✒️";
+            if (isErasing && path.length > 0) {
+                allLines.push({points: [...path], color: currentColor, isErase: true});
+                path = [];
+            }
+            isErasing = false;
+            
+            // basic low-pass filter
+            if (path.length > 0) {
+                let lastPt = path[path.length-1];
+                drawTip.x = lastPt.x * 0.4 + drawTip.x * 0.6;
+                drawTip.y = lastPt.y * 0.4 + drawTip.y * 0.6;
+            }
+            path.push(drawTip);
+            
+        } else if (isErase) {
+            document.getElementById('statusText').innerText = "Status: Erasing 🧽";
+            if (!isErasing && path.length > 0) {
+                allLines.push({points: [...path], color: currentColor, isErase: false});
+                path = [];
+            }
+            isErasing = true;
+            
+            if (path.length > 0) {
+                let lastPt = path[path.length-1];
+                eraseTip.x = lastPt.x * 0.4 + eraseTip.x * 0.6;
+                eraseTip.y = lastPt.y * 0.4 + eraseTip.y * 0.6;
+            }
+            path.push(eraseTip);
+            
+        } else {
+            document.getElementById('statusText').innerText = "Status: Hovering ✋";
+            if (path.length > 0) {
+                allLines.push({points: [...path], color: currentColor, isErase: isErasing});
+                path = [];
+            }
+        }
+
+        renderCanvas();
+        
+        // Render Cursor Feedback
+        canvasCtx.beginPath();
+        let targetTip = isErase ? eraseTip : drawTip;
+        canvasCtx.arc(targetTip.x, targetTip.y, isErase ? 30 : 10, 0, 2 * Math.PI);
+        
+        if (isErase) {
+            canvasCtx.fillStyle = 'rgba(255, 50, 50, 0.5)';
+            canvasCtx.strokeStyle = 'rgba(255, 0, 0, 1)';
+        } else {
+            canvasCtx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+            canvasCtx.strokeStyle = currentColor;
+            canvasCtx.shadowBlur = 20;
+            canvasCtx.shadowColor = currentColor;
+        }
+        
+        canvasCtx.fill();
+        canvasCtx.lineWidth = 3;
+        canvasCtx.stroke();
+        canvasCtx.shadowBlur = 0; 
+    }
+
+    function initApp() {
+        document.getElementById('statusText').innerText = "Initializing Model...";
+        
+        const hands = new Hands({locateFile: (file) => {
+            return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+        }});
+        
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.7,
+            minTrackingConfidence: 0.7
+        });
+        hands.onResults(onResults);
+
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({image: videoElement});
+            },
+            width: 1280,
+            height: 720,
+            facingMode: 'user'
+        });
+        camera.start();
+    }
+</script>
+</body>
+</html>
