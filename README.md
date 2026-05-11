@@ -8,7 +8,7 @@ An interactive, browser-based Augmented Reality application I built to let users
 - **Dynamic Gestures:** 
   - **Draw:** Raise just your index finger to start painting neon lines.
   - **Erase:** Open your palm fully to summon a precision eraser that wipes away drawn paths dynamically.
-  - **Hover:** Relax your hand or make a fist to pause tracking.
+  - **Hover:** Relax your hand or make a fist to pause tracking
 - **Custom UI & Canvas Rendering:** Includes a custom-built low-pass coordinate filter to ensure buttery-smooth sketching, a dedicated color-switching UI overlay, and glowing neon canvas strokes.
 
 ## 🛠 Technology Stack
@@ -16,12 +16,12 @@ An interactive, browser-based Augmented Reality application I built to let users
 - **Frontend:** HTML5 Canvas, Vanilla JavaScript (ES6), CSS3 (Glassmorphism UI)
 - **Computer Vision:** Google MediaPipe (Hands API & Camera Utils)
 
-## 🚀 How to Run Locally
+# 🚀 How to Run Locally
 
 Due to modern browser security policies that restrict local camera hardware access, you will need to serve the application using a local HTTP server instead of opening the file directly.
 
 1. Clone or download this repository.
-2. Open your terminal and navigate to the project directory.
+2. Open your terminal and navigate to the project directory
 3. Start a local server:
    ```bash
    python3 -m http.server 8000
